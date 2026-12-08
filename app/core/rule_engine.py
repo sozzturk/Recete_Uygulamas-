@@ -44,6 +44,16 @@ class RuleEngine:
         is bool(expected),
     }
 
+    _TARGETS = ("prescription", "item")
+
+    @classmethod
+    def validate_rule(cls, rule: RuleDefinition) -> None:
+        """Raise ValueError if the engine cannot execute ``rule`` (useful for untrusted rules)."""
+        if rule.target not in cls._TARGETS:
+            raise ValueError(f"Unsupported rule target: {rule.target}")
+        if rule.operator not in (*cls._OPERATORS, UNIQUE_BY, NOT_IN_FUTURE):
+            raise ValueError(f"Unsupported rule operator: {rule.operator}")
+
     def __init__(self, today: Callable[[], date] = date.today):
         self._today = today
 
@@ -130,4 +140,5 @@ class RuleEngine:
             message=rule.message,
             field=rule.field,
             item_code=item_code,
+            source=rule.source,
         )

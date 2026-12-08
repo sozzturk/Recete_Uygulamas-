@@ -29,6 +29,7 @@ class RuleDefinition:
     expected: Any
     severity: str
     message: str
+    source: str = "local"  # origin of the rule, e.g. "local" or "sut"
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class AuditFinding:
     message: str
     field: str
     item_code: str | None = None
+    source: str = "local"
 
 
 @dataclass(frozen=True)

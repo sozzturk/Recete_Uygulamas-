@@ -42,6 +42,7 @@ class AuditFindingResponse(BaseModel):
     message: str
     field: str
     item_code: str | None
+    source: str = "local"
 
 
 class AuditReportResponse(BaseModel):
@@ -61,6 +62,7 @@ class AuditReportResponse(BaseModel):
                     message=finding.message,
                     field=finding.field,
                     item_code=finding.item_code,
+                    source=finding.source,
                 )
                 for finding in report.findings
             ],
