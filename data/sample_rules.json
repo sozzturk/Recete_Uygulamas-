@@ -1,0 +1,92 @@
+[
+  {
+    "rule_id": "required-prescription-id",
+    "description": "Reçete numarası zorunludur.",
+    "target": "prescription",
+    "field": "prescription_id",
+    "operator": "exists",
+    "expected": true,
+    "severity": "error",
+    "message": "Reçete numarası zorunludur."
+  },
+  {
+    "rule_id": "required-patient-id",
+    "description": "Hasta kimliği zorunludur.",
+    "target": "prescription",
+    "field": "patient_id",
+    "operator": "exists",
+    "expected": true,
+    "severity": "error",
+    "message": "Hasta kimliği zorunludur."
+  },
+  {
+    "rule_id": "required-prescribed-at",
+    "description": "Reçete tarihi zorunludur.",
+    "target": "prescription",
+    "field": "prescribed_at",
+    "operator": "exists",
+    "expected": true,
+    "severity": "error",
+    "message": "Reçete tarihi zorunludur."
+  },
+  {
+    "rule_id": "required-item-code",
+    "description": "Her reçete kaleminde ilaç kodu bulunmalıdır.",
+    "target": "item",
+    "field": "item_code",
+    "operator": "exists",
+    "expected": true,
+    "severity": "error",
+    "message": "İlaç kodu zorunludur."
+  },
+  {
+    "rule_id": "required-item-name",
+    "description": "Her reçete kaleminde ilaç adı bulunmalıdır.",
+    "target": "item",
+    "field": "item_name",
+    "operator": "exists",
+    "expected": true,
+    "severity": "error",
+    "message": "İlaç adı zorunludur."
+  },
+  {
+    "rule_id": "positive-quantity",
+    "description": "Reçete kalemi miktarı sıfırdan büyük olmalıdır.",
+    "target": "item",
+    "field": "quantity",
+    "operator": "gt",
+    "expected": 0,
+    "severity": "error",
+    "message": "Kalem miktarı sıfırdan büyük olmalıdır."
+  },
+  {
+    "rule_id": "no-future-prescription-date",
+    "description": "Reçete tarihi bugünden ileri olamaz.",
+    "target": "prescription",
+    "field": "prescribed_at",
+    "operator": "not_in_future",
+    "expected": true,
+    "severity": "error",
+    "message": "Reçete tarihi ileri tarihli olamaz."
+  },
+  {
+    "rule_id": "max-item-quantity",
+    "description": "Kalem başına azami adet sınırı aşılmamalıdır.",
+    "target": "item",
+    "field": "quantity",
+    "operator": "lte",
+    "expected": 20,
+    "severity": "error",
+    "message": "Kalem miktarı azami adet sınırını (20) aşıyor."
+  },
+  {
+    "rule_id": "duplicate-item",
+    "description": "Aynı reçetede aynı ilaç kodu birden fazla kalemde yer almamalıdır.",
+    "target": "prescription",
+    "field": "items",
+    "operator": "unique_by",
+    "expected": "item_code",
+    "severity": "warning",
+    "message": "Aynı ilaç reçetede mükerrer kalem olarak yer alıyor."
+  }
+]

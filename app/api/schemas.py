@@ -1,0 +1,108 @@
+from datetime import date
+
+from pydantic import BaseModel, Field
+
+from app.application.use_cases import BatchAuditSummary
+from app.core.models import AuditReport, Prescription, PrescriptionItem
+
+
+class PrescriptionItemRequest(BaseModel):
+    item_code: str | None = None
+    item_name: str = Field(min_length=1)
+    quantity: float
+    dosage: str | None = None
+
+
+class PrescriptionRequest(BaseModel):
+    prescription_id: str = Field(min_length=1)
+    patient_id: str = Field(min_length=1)
+    prescribed_at: date
+    items: list[PrescriptionItemRequest]
+
+    def to_domain(self) -> Prescription:
+        return Prescription(
+            prescription_id=self.prescription_id,
+            patient_id=self.patient_id,
+            prescribed_at=self.prescribed_at,
+            items=tuple(
+                PrescriptionItem(
+                    item_code=item.item_code,
+                    item_name=item.item_name,
+                    quantity=item.quantity,
+                    dosage=item.dosage,
+                )
+                for item in self.items
+            ),
+        )
+
+
+class AuditFindingResponse(BaseModel):
+    rule_id: str
+    severity: str
+    message: str
+    field: str
+    item_code: str | None
+
+
+class AuditReportResponse(BaseModel):
+    prescription_id: str
+    passed: bool
+    findings: list[AuditFindingResponse]
+
+    @classmethod
+    def from_domain(cls, report: AuditReport) -> "AuditReportResponse":
+        return cls(
+            prescription_id=report.prescription_id,
+            passed=report.passed,
+            findings=[
+                AuditFindingResponse(
+                    rule_id=finding.rule_id,
+                    severity=finding.severity,
+                    message=finding.message,
+                    field=finding.field,
+                    item_code=finding.item_code,
+                )
+                for finding in report.findings
+            ],
+        )
+
+
+class BatchPrescriptionRequest(BaseModel):
+    prescriptions: list[PrescriptionRequest] = Field(min_length=1)
+
+
+class BatchAuditResponse(BaseModel):
+    results: list[AuditReportResponse]
+
+
+class PrescriptionSummaryResponse(BaseModel):
+    prescription_id: str
+    passed: bool
+    findings: list[AuditFindingResponse]
+
+
+class UploadSummaryResponse(BaseModel):
+    total_prescriptions: int
+    passed_prescriptions: int
+    error_prescriptions: int
+    warning_prescriptions: int
+    prescriptions: list[PrescriptionSummaryResponse]
+
+    @classmethod
+    def from_domain(cls, summary: BatchAuditSummary) -> "UploadSummaryResponse":
+        return cls(
+            total_prescriptions=summary.total_prescriptions,
+            passed_prescriptions=summary.passed_prescriptions,
+            error_prescriptions=summary.error_prescriptions,
+            warning_prescriptions=summary.warning_prescriptions,
+            prescriptions=[
+                PrescriptionSummaryResponse(
+                    prescription_id=item.prescription_id,
+                    passed=item.passed,
+                    findings=AuditReportResponse.from_domain(
+                        AuditReport(item.prescription_id, item.findings)
+                    ).findings,
+                )
+                for item in summary.prescriptions
+            ],
+        )
