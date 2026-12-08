@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eczacı Reçete Denetimi</title>
+  <link rel="stylesheet" href="/ui/assets/ui.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Eczacı Reçete Denetimi</h1>
+    <p>.json veya .csv dosyası yükleyin; reçeteler kurallara göre denetlenir.</p>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="upload-title">
+      <h2 id="upload-title">Dosya yükle</h2>
+      <form id="upload-form" novalidate>
+        <label for="file-input">Reçete dosyası (.json veya .csv, en fazla 5 MB)</label>
+        <div class="upload-row">
+          <input id="file-input" name="file" type="file" accept=".json,.csv">
+          <button id="upload-button" type="submit">Denetle</button>
+        </div>
+      </form>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="results" class="hidden" aria-labelledby="summary-title">
+      <h2 id="summary-title">Özet</h2>
+      <div class="cards">
+        <div class="card"><span class="card-label">Toplam reçete</span><strong id="count-total">0</strong></div>
+        <div class="card card-ok"><span class="card-label">Hatasız</span><strong id="count-passed">0</strong></div>
+        <div class="card card-error"><span class="card-label">Error içeren</span><strong id="count-error">0</strong></div>
+        <div class="card card-warning"><span class="card-label">Warning içeren</span><strong id="count-warning">0</strong></div>
+      </div>
+      <p class="hint">Hatasız: error bulgusu olmayan reçeteler (yalnızca uyarısı olanlar dahil).</p>
+
+      <h2>Bulgular</h2>
+      <div class="filters">
+        <div class="filter-group" role="group" aria-label="Önem derecesi filtresi" data-filter="severity">
+          <span class="filter-title">Önem</span>
+        </div>
+        <div class="filter-group" role="group" aria-label="Kaynak filtresi" data-filter="source">
+          <span class="filter-title">Kaynak</span>
+        </div>
+      </div>
+      <p id="result-count" class="hint" aria-live="polite"></p>
+      <div id="prescription-list" class="list"></div>
+      <p id="empty-message" class="hint hidden">Seçili filtrelere uyan reçete veya bulgu yok.</p>
+    </section>
+  </main>
+
+  <script src="/ui/assets/ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+prescription_id,patient_id,prescribed_at,item_code,item_name,quantity,dosage,daily_dose,usage_days,diagnosis_codes,report_code,has_report
+RX-001,P-0001,2026-12-07,PARA-01,Parasetamol 500 mg,1,1x2,,,,,
+RX-002,P-0002,2026-12-07,VIT-01,C Vitamini,25,1x1,,,,,
+RX-003,P-0003,2026-12-06,PARA-01,Parasetamol 500 mg,1,1x2,,,,,
+RX-003,P-0003,2026-12-06,PARA-01,Parasetamol 500 mg,1,1x2,,,,,
+RX-004,P-0004,2026-12-07,INS-001,Insulin,1,1x1,,,,,
+RX-005,P-0005,2026-12-07,INS-001,Insulin,1,1x1,,,E11.9;I10,R-1001,
+RX-006,P-0006,2026-12-02,ABX-001,Antibiyotik,3,1x2,2,20,,,
+RX-007,P-0007,2026-12-07,PAIN-001,Agri kesici,1,1x4,4,20,,,
+RX-008,P-0008,2026-12-11,PARA-01,Parasetamol 500 mg,1,1x2,,,,,
+RX-009,P-0009,2026-12-07,PARA-01,Parasetamol 500 mg,1,,,,,,

@@ -29,6 +29,32 @@ uvicorn app.main:app --reload
 ```
 
 Etkileşimli dokümantasyon: http://127.0.0.1:8000/docs
+Eczacı web arayüzü: http://127.0.0.1:8000/ui (bkz. [Web arayüzü](#web-arayüzü))
+
+## Web arayüzü
+
+Sunucu çalışırken tarayıcıdan **http://127.0.0.1:8000/ui** adresini açın (`/` adresi buraya
+yönlendirir). Ek kurulum veya frontend framework'ü gerekmez; sayfa `app/api/ui/` altındaki
+düz HTML/CSS/JS dosyalarından FastAPI tarafından sunulur ve mevcut API uç noktalarını aynen kullanır.
+
+Kullanım:
+
+1. **Dosya yükle:** `.json` veya `.csv` (en fazla 5 MB) seçip **Denetle**'ye basın. Dosya
+   `POST /v1/prescriptions/upload` ile gönderilir. Biçimler için [Dosya yükleme](#dosya-yükleme-v1prescriptionsupload) bölümüne bakın.
+2. **Özet kartları:** toplam reçete, hatasız (error bulgusu olmayan), error içeren ve warning içeren
+   reçete sayıları.
+3. **Filtreleme:** *Önem* (Error, Warning) ve *Kaynak* (SUT servisi = `sut_service`, Yerel = `local`)
+   düğmeleriyle bulgular süzülür. Her grupta birden fazla seçenek açılabilir (grup içinde "veya",
+   gruplar arasında "ve"); örneğin Error + SUT servisi yalnızca SUT servisinden gelen error bulgularını
+   gösterir. **Tümü** o grubun filtresini temizler; iki grup da "Tümü" iken bulgusu olmayan reçeteler
+   dahil hepsi listelenir. Reçeteye tıklayınca bulguları (kural, mesaj, kalem kodu, kaynak) açılır.
+4. **Hatalar:** desteklenmeyen uzantı (400), 5 MB üstü dosya (413), okunamayan/bozuk dosya (422) ve
+   SUT servisine ulaşılamaması (503) ekranda açıklayıcı mesajla gösterilir.
+
+Gizlilik: arayüz reçete/hasta verisini yalnızca bellekte tutar; konsola, `localStorage`/`sessionStorage`'a
+veya çerezlere yazmaz, veriyi DOM'a `textContent` ile ekler (HTML enjeksiyonu yok). Sayfa
+`Cache-Control: no-store` ve yalnızca aynı kaynağa izin veren bir `Content-Security-Policy` ile gelir.
+Bu kurallar testlerle korunur (`tests/test_ui.py`).
 
 ## Yapılandırma (`.env`)
 
@@ -51,6 +77,7 @@ Etkileşimli dokümantasyon: http://127.0.0.1:8000/docs
 | Metot | Yol | Açıklama |
 |---|---|---|
 | GET | `/health` | Sağlık kontrolü, `{"status": "ok"}` |
+| GET | `/ui` | Eczacı web arayüzü (`/` buraya yönlendirir; OpenAPI'de listelenmez) |
 | POST | `/v1/prescriptions/check` | Tek reçeteyi denetler (JSON gövde) |
 | POST | `/v1/prescriptions/batch-check` | Reçete listesini denetler: `{"prescriptions": [...]}` (en az 1 reçete) |
 | POST | `/v1/prescriptions/upload` | `.json` veya `.csv` dosyasını yükler, özet rapor döner |
@@ -188,3 +215,5 @@ istemciye de döndürülmez. Gizli bilgiler `.env` ile yönetilir, depoya eklenm
 ```bash
 python -m pytest
 ```
+
+Arayüzdeki filtre mantığı testleri Node.js varsa çalışır, yoksa atlanır.

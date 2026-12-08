@@ -1,11 +1,15 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
+from app.api.ui_routes import UI_DIR, ui_router
 from app.core.errors import SutServiceError
 
 app = FastAPI(title="E-Recete Audit API", version="0.1.0")
 app.include_router(router)
+app.include_router(ui_router)
+app.mount("/ui/assets", StaticFiles(directory=UI_DIR, html=False), name="ui-assets")
 
 
 @app.exception_handler(SutServiceError)
