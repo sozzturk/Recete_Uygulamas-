@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from app.core.errors import SutServiceError
-from app.core.models import AuditFinding, AuditReport, Prescription, RuleDefinition
+from app.core.models import SOURCE_SUT_SERVICE, AuditFinding, AuditReport, Prescription, RuleDefinition
 from app.core.ports import PrescriptionParserPort, RuleProviderPort, SutRuleProviderPort
 from app.core.rule_engine import RuleEngine
 
@@ -12,7 +12,7 @@ SUT_UNAVAILABLE_FINDING = AuditFinding(
     severity="warning",
     message="SUT servisine ulasilamadi; SUT kurallari bu denetimde uygulanamadi.",
     field="sut",
-    source="sut",
+    source=SOURCE_SUT_SERVICE,
 )
 
 

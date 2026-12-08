@@ -110,7 +110,7 @@ class FailingSut:
 def test_sut_payload_is_converted_to_core_rule_with_sut_source():
     rule = rule_from_sut_payload(SUT_RULE)
     assert isinstance(rule, RuleDefinition)
-    assert (rule.rule_id, rule.operator, rule.source) == ("sut-dosage-required", "exists", "sut")
+    assert (rule.rule_id, rule.operator, rule.source) == ("sut-dosage-required", "exists", "sut_service")
 
 
 def test_response_accepts_list_and_wrapped_object():
@@ -138,14 +138,14 @@ def test_local_rules_default_to_local_source_and_findings_carry_source():
     report = _engine().evaluate(_rx(quantity=0), _local().get_rules())
     assert report.findings and {f.source for f in report.findings} == {"local"}
     sut_report = _engine().evaluate(_rx(), MockSutRuleProvider().get_sut_rules())
-    assert [f.source for f in sut_report.findings] == ["sut"]
+    assert [f.source for f in sut_report.findings] == ["sut_service"]
 
 
 # ---------------------------------------------------------------- HTTP adapter
 def test_http_provider_fetches_and_converts_rules(sut_server):
     rules = HttpSutRuleProvider(sut_server.url, 2).get_sut_rules()
     assert [r.rule_id for r in rules] == ["sut-dosage-required"]
-    assert rules[0].source == "sut"
+    assert rules[0].source == "sut_service"
 
 
 def test_http_provider_times_out(sut_server):
@@ -196,7 +196,7 @@ def test_single_batch_and_upload_flows_include_sut_rules():
 
     summary = UploadAuditUseCase(batch).execute(csv, CsvPrescriptionReader())
     assert summary.warning_prescriptions == 1
-    assert summary.prescriptions[0].findings[0].source == "sut"
+    assert summary.prescriptions[0].findings[0].source == "sut_service"
 
 
 def test_use_cases_without_sut_provider_are_unchanged():
@@ -236,7 +236,7 @@ def test_api_endpoints_return_sut_findings_with_source(client, sut_server):
     _override_with(HttpSutRuleProvider(sut_server.url, 2))
     check = client.post("/v1/prescriptions/check", json=_payload(_rx()))
     assert check.status_code == 200
-    assert check.json()["findings"][0]["source"] == "sut"
+    assert check.json()["findings"][0]["source"] == "sut_service"
 
     batch = client.post("/v1/prescriptions/batch-check", json={"prescriptions": [_payload(_rx())]})
     assert batch.json()["results"][0]["findings"][0]["rule_id"] == "sut-dosage-required"
@@ -315,7 +315,7 @@ def test_fail_open_continues_with_local_rules_and_flags_every_report():
     assert "positive-quantity" in ids[0] and ids[0][-1] == "sut-service-unavailable"
     assert ids[1] == ["sut-service-unavailable"]
     assert reports[1].passed  # warning only, but visibly degraded
-    assert reports[1].findings[0].source == "sut"
+    assert reports[1].findings[0].source == "sut_service"
 
 
 def test_fail_open_single_flow_and_healthy_service_adds_no_flag():
@@ -393,7 +393,7 @@ def test_cache_does_not_cache_failures_or_serve_stale_rules():
 def test_cache_returns_copies_and_rejects_non_positive_ttl():
     cache = CachingSutRuleProvider(CountingSut(), 60)
     cache.get_sut_rules().clear()
-    assert len(cache.get_sut_rules()) == 1
+    assert len(cache.get_sut_rules()) == len(MockSutRuleProvider().get_sut_rules())
     with pytest.raises(ValueError):
         CachingSutRuleProvider(CountingSut(), 0)
 

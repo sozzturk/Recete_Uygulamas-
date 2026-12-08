@@ -66,6 +66,18 @@ Reçete gövdesi:
 }
 ```
 
+**Opsiyonel alanlar** (yoksa varsayılan değerlerle eski akış aynen çalışır):
+
+| Alan | Seviye | Varsayılan | Açıklama |
+|---|---|---|---|
+| `diagnosis_codes` | reçete | `[]` | Teşhis (ICD) kodları, ör. `["E11.9", "I10"]` |
+| `report_code` | reçete | `null` | Rapor kodu; verilirse `has_report` otomatik `true` olur |
+| `has_report` | reçete | `false` | Rapor var mı (kod olmadan da verilebilir) |
+| `daily_dose` | kalem | `null` | Günlük doz (birim/gün) |
+| `usage_days` | kalem | `null` | Kullanım süresi (gün, `>= 0`) |
+
+Kalemde türetilen `total_dose` = `daily_dose x usage_days` (biri yoksa `null`) kurallarda kullanılabilir.
+
 ### Dosya yükleme (`/v1/prescriptions/upload`)
 
 `multipart/form-data`, alan adı `file`:
@@ -82,7 +94,10 @@ Kurallar:
 - **JSON:** tek reçete nesnesi veya reçete nesnelerinin listesi; yapı yukarıdaki gövdeyle aynıdır.
 - **CSV:** UTF-8 (BOM olabilir), başlık satırı zorunlu. Sütunlar:
   `prescription_id,patient_id,prescribed_at,item_code,item_name,quantity,dosage`
-  (`item_code` ve `dosage` boş olabilir). Aynı `prescription_id`'ye sahip satırlar tek reçetenin
+  (`item_code` ve `dosage` boş olabilir). Opsiyonel sütunlar: `daily_dose`, `usage_days`,
+  `diagnosis_codes` (`;` ile ayrılmış, ör. `E11.9;I10`), `report_code`, `has_report`
+  (`true/1/evet`); ondalık için `,` veya `.` kabul edilir. Reçete düzeyindeki sütunlar
+  (`diagnosis_codes`, `report_code`, `has_report`) aynı reçetenin satırlarında aynı olmalıdır. Aynı `prescription_id`'ye sahip satırlar tek reçetenin
   kalemleri olarak gruplanır; hasta ve tarih bu satırlarda aynı olmalıdır. Tarih `YYYY-MM-DD`.
 
 Yanıt:
@@ -96,7 +111,7 @@ Yanıt:
   "prescriptions": [
     {"prescription_id": "rx-err", "passed": false,
      "findings": [{"rule_id": "max-item-quantity", "severity": "error", "message": "...",
-                   "field": "quantity", "item_code": "A"}]}
+                   "field": "quantity", "item_code": "A", "source": "local"}]}
   ]
 }
 ```
@@ -110,7 +125,19 @@ bir reçete her ikisinde de sayılabilir.
 `data/sample_rules.json` içindeki kurallar: zorunlu alanlar, `quantity > 0`, reçete tarihi
 bugünden ileri olamaz (`not_in_future`), kalem başı azami adet `quantity <= 20`, aynı ilaç kodunun
 tekrarı (`unique_by`, `warning`). Operatörler: `eq, ne, gt, gte, lt, lte, in, not_in, exists,
-not_in_future, unique_by`.
+not_in_future, unique_by, max_age_days, any_prefix_in, lte_if_present`.
+
+### Kural kapsamı ve yeni operatörler
+
+- `item_codes` (opsiyonel): kuralı belirli ilaç/kalem kodlarına sınırlar. `item` kurallarında yalnızca
+  bu kodlu kalemlere uygulanır; `prescription` kurallarında reçetede bu kodlardan en az biri
+  varsa tetiklenir.
+- `max_age_days`: tarih alanı en çok `expected` gün önce olmalı (geçerlilik süresi; ileri tarih
+  burada hata sayılmaz, bunu `not_in_future` yakalar).
+- `any_prefix_in`: koleksiyon alanındaki (ör. `diagnosis_codes`) en az bir değer `expected`
+  öneklerinden biriyle başlamalı (büyük/küçük harf ve boşluk duyarsız; `E11` -> `E11.9` eşleşir).
+- `lte_if_present`: `lte` gibi, ancak değer yoksa geçer (eksik değeri `exists` kuralıyla ayrıca zorlayın).
+- `exists`: boş koleksiyon (`[]`) "yok" sayılır.
 
 ## SUT servis entegrasyonu
 
@@ -121,13 +148,15 @@ gönderilmez**.
 
 Beklenen yanıt: kural dizisi veya `{"rules": [...]}`. Her kural, yerel kural dosyasıyla aynı
 alanlara sahiptir: `rule_id, description, target, field, operator, expected, severity, message`.
-Dönüşümde kurallara `source="sut"` atanır (yerel kurallar `"local"`); yanıtlardaki her bulguda
-`source` alanı yer alır. Bilinmeyen `target`/`operator` veya eksik alan içeren yanıt geçersiz sayılır.
+Dönüşümde kurallara `source="sut_service"` atanır (yerel kurallar `"local"`); yanıtlardaki her bulguda
+`source` alanı bu değerlerden biriyle yer alır. Servisin gönderdiği `source` alanı yok sayılır, yani
+uzak bir kural kendini yerel kural gibi gösteremez. Kurallar isteğe bağlı `item_codes` ile
+kapsamlanabilir. Bilinmeyen `target`/`operator` veya eksik alan içeren yanıt geçersiz sayılır.
 
 Hata yönetimi: servis erişilemez, zaman aşımına uğrar, HTTP hatası verir veya geçersiz yanıt
 dönerse denetim uç noktaları **503** döner (`SUT service is unavailable...`). SUT kontrolleri
 atlanarak reçetelerin "geçmiş" görünmesi bilerek engellenmiştir. `SUT_SERVICE_FAIL_OPEN=true` ise 503 yerine denetim yalnızca yerel kurallarla sürer ve her
-rapora `sut-service-unavailable` (`warning`, `source="sut"`) bulgusu eklenir; böylece SUT
+rapora `sut-service-unavailable` (`warning`, `source="sut_service"`) bulgusu eklenir; böylece SUT
 kontrollerinin yapılmadığı görünür kalır (uyarı reçeteyi başarısız saymaz, ancak sonuç eksiktir).
 Hata mesajları ve loglar yalnızca
 genel bilgi içerir (URL, yanıt gövdesi veya reçete verisi yazılmaz).
@@ -138,8 +167,16 @@ belleğinde tutulur (süreç başına; çoklu worker'da her biri kendi önbelle�
 düzelme sonraki istekte yakalanır. Kuralları anında yenilemek için TTL'i düşürün veya uygulamayı
 yeniden başlatın.
 
-Geliştirme için `SUT_SERVICE_PROVIDER=mock` ile dış servis olmadan örnek bir SUT kuralı
-(`sut-dosage-required`, uyarı) kullanılabilir.
+Geliştirme için `SUT_SERVICE_PROVIDER=mock` ile dış servis olmadan
+[data/sample_sut_rules.json](data/sample_sut_rules.json) dosyasındaki örnek SUT kuralları kullanılır
+(servis yanıt biçimiyle aynıdır; kod ve eşik değerleri **örnek amaçlıdır**, gerçek SUT limitleri değildir):
+
+| Senaryo | Kural(lar) | Örnek |
+|---|---|---|
+| Rapor / ICD zorunluluğu | `sut-report-required-insulin`, `sut-icd-required-insulin` | `INS-001` kalemi varsa `has_report` true ve ICD `E10-E14` önekli olmalı |
+| Geçerlilik süresi | `sut-validity-antibiotic`, `sut-validity-general` | `ABX-001` için 4 gün, genel 30 gün (`prescribed_at` + `max_age_days`) |
+| Tedavi süresi / kutu / doz | `sut-usage-days-required-antibiotic`, `sut-max-usage-days-antibiotic`, `sut-box-limit-antibiotic`, `sut-max-daily-dose-analgesic`, `sut-max-total-dose-analgesic` | `ABX-001`: kullanım süresi zorunlu, en çok 14 gün, en çok 2 kutu; `PAIN-001`: günlük doz <= 6, toplam doz <= 60 |
+| Genel | `sut-dosage-required` | Her kalemde doz bilgisi (uyarı) |
 
 ## Gizlilik
 

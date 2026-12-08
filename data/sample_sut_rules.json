@@ -1,0 +1,133 @@
+{
+  "rules": [
+    {
+      "rule_id": "sut-report-required-insulin",
+      "description": "SUT (örnek): insülin kaleminde sağlık raporu zorunludur.",
+      "target": "prescription",
+      "field": "has_report",
+      "operator": "eq",
+      "expected": true,
+      "severity": "error",
+      "message": "SUT: bu ilaç için rapor zorunludur.",
+      "item_codes": [
+        "INS-001"
+      ]
+    },
+    {
+      "rule_id": "sut-icd-required-insulin",
+      "description": "SUT (örnek): insülin için diyabet tanı kodu (ICD E10-E14) zorunludur.",
+      "target": "prescription",
+      "field": "diagnosis_codes",
+      "operator": "any_prefix_in",
+      "expected": [
+        "E10",
+        "E11",
+        "E13",
+        "E14"
+      ],
+      "severity": "error",
+      "message": "SUT: bu ilaç için uygun bir ICD tanı kodu (E10-E14) gereklidir.",
+      "item_codes": [
+        "INS-001"
+      ]
+    },
+    {
+      "rule_id": "sut-validity-general",
+      "description": "SUT (örnek): reçete düzenlenme tarihinden itibaren en çok 30 gün geçerlidir.",
+      "target": "prescription",
+      "field": "prescribed_at",
+      "operator": "max_age_days",
+      "expected": 30,
+      "severity": "error",
+      "message": "SUT: reçetenin geçerlilik süresi (30 gün) aşılmış."
+    },
+    {
+      "rule_id": "sut-validity-antibiotic",
+      "description": "SUT (örnek): antibiyotik reçetesi en çok 4 gün geçerlidir.",
+      "target": "prescription",
+      "field": "prescribed_at",
+      "operator": "max_age_days",
+      "expected": 4,
+      "severity": "error",
+      "message": "SUT: bu ilaç için reçete geçerlilik süresi (4 gün) aşılmış.",
+      "item_codes": [
+        "ABX-001"
+      ]
+    },
+    {
+      "rule_id": "sut-usage-days-required-antibiotic",
+      "description": "SUT (örnek): kullanım süresi belirtilmelidir.",
+      "target": "item",
+      "field": "usage_days",
+      "operator": "exists",
+      "expected": true,
+      "severity": "error",
+      "message": "SUT: kullanım süresi (gün) belirtilmelidir.",
+      "item_codes": [
+        "ABX-001"
+      ]
+    },
+    {
+      "rule_id": "sut-max-usage-days-antibiotic",
+      "description": "SUT (örnek): azami tedavi süresi 14 gündür.",
+      "target": "item",
+      "field": "usage_days",
+      "operator": "lte_if_present",
+      "expected": 14,
+      "severity": "error",
+      "message": "SUT: azami tedavi süresi (14 gün) aşılıyor.",
+      "item_codes": [
+        "ABX-001"
+      ]
+    },
+    {
+      "rule_id": "sut-box-limit-antibiotic",
+      "description": "SUT (örnek): dönemlik (reçete başına) azami 2 kutu.",
+      "target": "item",
+      "field": "quantity",
+      "operator": "lte",
+      "expected": 2,
+      "severity": "error",
+      "message": "SUT: kutu limiti (2) aşılıyor.",
+      "item_codes": [
+        "ABX-001"
+      ]
+    },
+    {
+      "rule_id": "sut-max-total-dose-analgesic",
+      "description": "SUT (örnek): günlük doz x kullanım süresi en çok 60 birim.",
+      "target": "item",
+      "field": "total_dose",
+      "operator": "lte_if_present",
+      "expected": 60,
+      "severity": "warning",
+      "message": "SUT: toplam doz (günlük doz x gün) limiti (60) aşılıyor.",
+      "item_codes": [
+        "PAIN-001"
+      ]
+    },
+    {
+      "rule_id": "sut-max-daily-dose-analgesic",
+      "description": "SUT (örnek): günlük azami 6 birim doz.",
+      "target": "item",
+      "field": "daily_dose",
+      "operator": "lte_if_present",
+      "expected": 6,
+      "severity": "error",
+      "message": "SUT: günlük doz limiti (6) aşılıyor.",
+      "item_codes": [
+        "PAIN-001"
+      ]
+    },
+    {
+      "rule_id": "sut-dosage-required",
+      "description": "SUT (örnek): her kalemde kullanım dozu belirtilmelidir.",
+      "target": "item",
+      "field": "dosage",
+      "operator": "exists",
+      "expected": true,
+      "severity": "warning",
+      "message": "SUT: kullanım dozu belirtilmelidir."
+    }
+  ]
+}

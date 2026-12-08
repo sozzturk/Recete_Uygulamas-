@@ -11,6 +11,8 @@ class PrescriptionItemRequest(BaseModel):
     item_name: str = Field(min_length=1)
     quantity: float
     dosage: str | None = None
+    daily_dose: float | None = Field(default=None, ge=0)
+    usage_days: int | None = Field(default=None, ge=0)
 
 
 class PrescriptionRequest(BaseModel):
@@ -18,6 +20,9 @@ class PrescriptionRequest(BaseModel):
     patient_id: str = Field(min_length=1)
     prescribed_at: date
     items: list[PrescriptionItemRequest]
+    diagnosis_codes: list[str] = Field(default_factory=list)
+    report_code: str | None = None
+    has_report: bool = False
 
     def to_domain(self) -> Prescription:
         return Prescription(
@@ -30,9 +35,14 @@ class PrescriptionRequest(BaseModel):
                     item_name=item.item_name,
                     quantity=item.quantity,
                     dosage=item.dosage,
+                    daily_dose=item.daily_dose,
+                    usage_days=item.usage_days,
                 )
                 for item in self.items
             ),
+            diagnosis_codes=tuple(self.diagnosis_codes),
+            report_code=self.report_code,
+            has_report=self.has_report,
         )
 
 
@@ -42,7 +52,7 @@ class AuditFindingResponse(BaseModel):
     message: str
     field: str
     item_code: str | None
-    source: str = "local"
+    source: str = "local"  # "local" or "sut_service"
 
 
 class AuditReportResponse(BaseModel):

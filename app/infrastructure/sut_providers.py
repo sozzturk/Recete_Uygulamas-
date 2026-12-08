@@ -9,13 +9,15 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.core.errors import SutServiceError
-from app.core.models import RuleDefinition
+from app.core.models import SOURCE_SUT_SERVICE, RuleDefinition
 from app.core.ports import SutRuleProviderPort
 from app.core.rule_engine import RuleEngine
 
 logger = logging.getLogger(__name__)
 
-SUT_SOURCE = "sut"
+from pathlib import Path
+
+SAMPLE_SUT_RULES_FILE = Path(__file__).resolve().parents[2] / "data" / "sample_sut_rules.json"
 _MAX_RESPONSE_BYTES = 1024 * 1024
 _RULE_FIELDS = (
     "rule_id", "description", "target", "field", "operator", "expected", "severity", "message",
@@ -23,12 +25,24 @@ _RULE_FIELDS = (
 
 
 def rule_from_sut_payload(payload: Any) -> RuleDefinition:
-    """Convert one external SUT rule object into a core RuleDefinition (source='sut')."""
+    """Convert one external SUT rule object into a core RuleDefinition.
+
+    The source is always forced to ``sut_service``; a ``source`` sent by the remote service
+    is ignored so it cannot masquerade as a local rule. Optional ``item_codes`` scopes the rule.
+    """
     if not isinstance(payload, dict) or any(key not in payload for key in _RULE_FIELDS):
         raise SutServiceError("SUT service returned an invalid rule definition")
+    item_codes = payload.get("item_codes")
+    if item_codes is not None and (
+        not isinstance(item_codes, list)
+        or not item_codes
+        or not all(isinstance(code, str) and code for code in item_codes)
+    ):
+        raise SutServiceError("SUT service returned an invalid rule scope")
     rule = RuleDefinition(
         **{key: payload[key] for key in _RULE_FIELDS},
-        source=SUT_SOURCE,
+        source=SOURCE_SUT_SERVICE,
+        item_codes=tuple(item_codes) if item_codes is not None else None,
     )
     try:
         RuleEngine.validate_rule(rule)
@@ -108,20 +122,11 @@ class CachingSutRuleProvider:
 
 
 class MockSutRuleProvider:
-    """Static SUT rules for development and tests."""
+    """SUT rules for development and tests, read from a service-format JSON file."""
+
+    def __init__(self, path: str | Path = SAMPLE_SUT_RULES_FILE):
+        self._path = Path(path)
 
     def get_sut_rules(self) -> list[RuleDefinition]:
-        return [
-            rule_from_sut_payload(
-                {
-                    "rule_id": "sut-dosage-required",
-                    "description": "SUT: her kalemde kullanim dozu belirtilmelidir.",
-                    "target": "item",
-                    "field": "dosage",
-                    "operator": "exists",
-                    "expected": True,
-                    "severity": "warning",
-                    "message": "SUT: kullanim dozu belirtilmelidir.",
-                }
-            )
-        ]
+        with self._path.open(encoding="utf-8") as file:
+            return rules_from_sut_response(json.load(file))
