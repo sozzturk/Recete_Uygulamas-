@@ -1,0 +1,8 @@
+Reçete No;Hasta No;Düzenlenme Tarihi;ICD Kodu;Rapor No;İlaç Kodu;İlaç Adı;Adet;Doz;Günlük Doz;Kullanım Süresi (Gün)
+2600001;H-1001;07.12.2026;E11.9;R-5001;INS-001;Insulin;1;1x2;2;30 gün
+2600002;H-1002;07.12.2026;;;INS-001;Insulin;1;1x1;1;30
+2600003;H-1003;06.12.2026;J06.9;;PARA-01;Parasetamol 500 mg;1,0;1x2;;5
+2600003;;;;;VIT-01;C Vitamini;2;1x1;;
+2600004;H-1004;02.12.2026;J01.9;;ABX-001;Antibiyotik;3;1x2;2;20
+2600005;H-1005;07.12.2026;M54.5;;PAIN-001;Ağrı kesici;1;;4;3 hafta
+2600006;H-1006;07.12.2026;"E10, I10";Evet;INS-001;Insulin;1;1x1;1;30

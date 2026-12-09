@@ -16,7 +16,12 @@
     <section class="panel" aria-labelledby="upload-title">
       <h2 id="upload-title">Dosya yükle</h2>
       <form id="upload-form" novalidate>
-        <label for="file-input">Reçete dosyası (.json veya .csv, en fazla 5 MB)</label>
+        <label for="format-select">Dosya biçimi</label>
+        <select id="format-select" name="format">
+          <option value="standard" selected>Standart (.json veya .csv)</option>
+          <option value="export">Dışa aktarma dosyası (.csv, .txt veya .tsv)</option>
+        </select>
+        <label for="file-input">Reçete dosyası (en fazla 5 MB)</label>
         <div class="upload-row">
           <input id="file-input" name="file" type="file" accept=".json,.csv">
           <button id="upload-button" type="submit">Denetle</button>

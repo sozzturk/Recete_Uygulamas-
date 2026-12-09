@@ -21,10 +21,11 @@ h2 { font-size: 1.15rem; margin: 1.25rem 0 .5rem; }
 .panel h2 { margin-top: 0; }
 label { display: block; font-weight: 600; margin-bottom: .4rem; }
 .upload-row { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
+select { font: inherit; padding: .4rem .6rem; margin-bottom: .75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); max-width: 100%; }
 input[type=file] { flex: 1 1 260px; padding: .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; padding: .5rem 1.1rem; }
 button:disabled { opacity: .6; cursor: progress; }
-button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #f1a208; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #f1a208; outline-offset: 2px; }
 .status { min-height: 1.5rem; margin: .75rem 0 0; }
 .status.error { color: var(--error); font-weight: 600; }
 .status.info { color: var(--muted); }

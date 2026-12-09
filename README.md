@@ -13,7 +13,7 @@ tanımlı arayüzleri (port) gerçekler; `core` dış katmanlara bağımlı değ
 |---|---|---|
 | core | `app/core` | `Prescription`, `PrescriptionItem`, `RuleDefinition`, `AuditFinding`, `AuditReport`, `RuleEngine`, `RuleProviderPort`, `SutRuleProviderPort`, `PrescriptionParserPort`, `SutServiceError` |
 | application | `app/application` | `AuditPrescriptionUseCase`, `BatchAuditUseCase`, `UploadAuditUseCase`, `BatchAuditSummary` |
-| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider` |
+| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `ExportPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider` |
 | api | `app/api` | FastAPI router'ları, Pydantic şemaları, bağımlılık kablolaması |
 
 Adaptörler değiştirilebilirdir; ileride Medula/harici web servisi adaptörleri eklenebilir.
@@ -39,7 +39,7 @@ düz HTML/CSS/JS dosyalarından FastAPI tarafından sunulur ve mevcut API uç no
 
 Kullanım:
 
-1. **Dosya yükle:** `.json` veya `.csv` (en fazla 5 MB) seçip **Denetle**'ye basın. Dosya
+1. **Dosya yükle:** önce *Dosya biçimi*ni seçin (Standart: `.json`/`.csv`; Dışa aktarma dosyası: `.csv`/`.txt`/`.tsv`), sonra dosyayı (en fazla 5 MB) seçip **Denetle**'ye basın. Dosya
    `POST /v1/prescriptions/upload` ile gönderilir. Biçimler için [Dosya yükleme](#dosya-yükleme-v1prescriptionsupload) bölümüne bakın.
 2. **Özet kartları:** toplam reçete, hatasız (error bulgusu olmayan), error içeren ve warning içeren
    reçete sayıları.
@@ -80,7 +80,7 @@ Bu kurallar testlerle korunur (`tests/test_ui.py`).
 | GET | `/ui` | Eczacı web arayüzü (`/` buraya yönlendirir; OpenAPI'de listelenmez) |
 | POST | `/v1/prescriptions/check` | Tek reçeteyi denetler (JSON gövde) |
 | POST | `/v1/prescriptions/batch-check` | Reçete listesini denetler: `{"prescriptions": [...]}` (en az 1 reçete) |
-| POST | `/v1/prescriptions/upload` | `.json` veya `.csv` dosyasını yükler, özet rapor döner |
+| POST | `/v1/prescriptions/upload` | `.json`/`.csv` (standart) veya dışa aktarma dosyası (`?format=export`) yükler, özet rapor döner |
 
 Reçete gövdesi:
 
@@ -113,7 +113,14 @@ Kalemde türetilen `total_dose` = `daily_dose x usage_days` (biri yoksa `null`) 
 curl -F "file=@reçeteler.csv" http://127.0.0.1:8000/v1/prescriptions/upload
 ```
 
-Kurallar:
+`format` sorgu parametresi dosya biçimini seçer: `standard` (varsayılan, aşağıdaki kurallar) veya
+`export` (bkz. [Dışa aktarma dosyaları](#dışa-aktarma-dosyaları)). Geçersiz değer **422** döner.
+
+```bash
+curl -F "file=@data/sample_export.csv" "http://127.0.0.1:8000/v1/prescriptions/upload?format=export"
+```
+
+Kurallar (`standard` biçimi):
 
 - Uzantı `.json` veya `.csv` olmalıdır (büyük/küçük harf fark etmez); aksi halde **400**.
 - Boyut sınırı 5 MB; aşılırsa **413**.
@@ -146,6 +153,46 @@ Yanıt:
 `passed_prescriptions`: `error` bulgusu olmayan reçeteler (uyarılar reçeteyi başarısız yapmaz).
 `error_prescriptions` / `warning_prescriptions`: ilgili seviyede en az bir bulgusu olan reçeteler;
 bir reçete her ikisinde de sayılabilir.
+
+### Dışa aktarma dosyaları
+
+`?format=export` (arayüzde *Dosya biçimi → Dışa aktarma dosyası*), eczane otomasyonu/Medula
+tarzı dışa aktarmalardaki özel sütun yapısını okur (`ExportPrescriptionReader`,
+`app/infrastructure/export_reader.py`). Standart biçimin sütun adlarını da anlar. Uzantılar: `.csv`, `.txt`, `.tsv`.
+Örnek: [data/sample_export.csv](data/sample_export.csv) (tarihleri üretildiği güne göredir; ileride
+geçerlilik kuralları nedeniyle farklı bulgular çıkabilir).
+
+- **Biçim:** ayırıcı otomatik bulunur (`;` `,` sekme `|`); kodlama UTF-8 (BOM olabilir) veya Windows-1254;
+  boş satırlar atlanır; tırnaklı alanlar desteklenir.
+- **Sütun eşleme:** başlıklar büyük/küçük harf, Türkçe karakter ve noktalamadan bağımsız eşleşir
+  (`Kullanım Süresi (Gün)` = `kullanim_suresi_gun`).
+
+| Alan | Kabul edilen başlıklar (örnekler) | Zorunlu |
+|---|---|---|
+| Reçete no | `Reçete No`, `Reçete Numarası`, `prescription_id` | evet |
+| Düzenlenme tarihi | `Düzenlenme Tarihi`, `Reçete Tarihi`, `Tarih` | evet |
+| Adet | `Adet`, `Kutu`, `Miktar`, `quantity` | evet |
+| İlaç kodu / adı | `İlaç Kodu`, `Barkod` / `İlaç Adı`, `Ürün Adı` | en az biri |
+| Hasta no | `Hasta No`, `Hasta Kodu` | hayır (boş = `""`, kural yakalar) |
+| ICD | `ICD`, `ICD Kodu`, `Tanı Kodu`, `Teşhis` | hayır |
+| Rapor | `Rapor No`, `Rapor`, `Rapor Var Mı` | hayır |
+| Doz / günlük doz | `Doz` (metin, ör. `1x2`) / `Günlük Doz` | hayır |
+| Kullanım süresi | `Kullanım Süresi (Gün)`, `Tedavi Süresi`, `Gün` | hayır |
+
+  Başka başlıklar için `ExportPrescriptionReader(column_map={"prescription_id": ["Protokol"]})`
+  ile eşleme eklenebilir.
+- **Normalizasyon:** tarihler `gg.aa.yyyy`, `gg/aa/yyyy`, `yyyy-aa-gg`, `yyyyaagg` (saat eki olabilir);
+  sayılarda ondalık virgül ve binlik ayırıcı (`1.234,5`); ICD kodları `;` `,` `|` `/` veya boşlukla
+  ayrılır, büyük harfe çevrilir, tekrarlar atılır; kullanım süresi `10`, `10 gün`, `2 hafta` (14), `1 ay` (30);
+  rapor hücresi `Evet/Hayır/Var/Yok` ise bayrak (`has_report`), aksi halde rapor kodudur (sayısal `1`/`0`
+  değerleri bayrak sayılır); `Günlük Doz` boşsa ve `Doz` `NxM` biçimindeyse `N*M` kullanılır.
+- **Çok satırlı reçete:** aynı reçete no'lu satırlar tek reçetenin kalemleridir; hasta, tarih, ICD ve rapor
+  yalnızca ilk satırda dolu olabilir. Aynı reçetede çelişen değerler (farklı hasta/tarih/rapor) hata verir.
+- **Güvenli varsayılanlar:** boş adet `0` olur (`positive-quantity` kuralı yakalar), boş ilaç adı ilaç kodunu
+  kullanır, eksik opsiyonel alanlar boş/`None` kalır.
+- **Bozuk veri:** zorunlu sütun eksikliği, okunamayan tarih/sayı/süre, boş dosya ve çözülemeyen kodlama
+  **422** döner. Hata mesajları yalnızca satır numarası ve alan adı içerir; hücre değerleri (hasta/reçete
+  verisi) mesajlara ve loglara yazılmaz.
 
 ## Kurallar
 

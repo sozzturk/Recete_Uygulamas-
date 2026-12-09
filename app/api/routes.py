@@ -1,6 +1,7 @@
 from pathlib import PurePath
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 
 from app.api.dependencies import (
     get_audit_use_case,
@@ -20,12 +21,17 @@ from app.application.use_cases import (
     InvalidPrescriptionFileError,
     UploadAuditUseCase,
 )
+from app.infrastructure.export_reader import ExportPrescriptionReader
 from app.infrastructure.readers import CsvPrescriptionReader, JsonPrescriptionReader
 
 router = APIRouter()
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-_PARSERS = {".json": JsonPrescriptionReader, ".csv": CsvPrescriptionReader}
+# upload format -> accepted extensions -> parser (both satisfy PrescriptionParserPort)
+_PARSERS = {
+    "standard": {".json": JsonPrescriptionReader, ".csv": CsvPrescriptionReader},
+    "export": {".csv": ExportPrescriptionReader, ".txt": ExportPrescriptionReader, ".tsv": ExportPrescriptionReader},
+}
 
 
 @router.get("/health")
@@ -56,12 +62,17 @@ def batch_check_prescriptions(
 @router.post("/v1/prescriptions/upload", response_model=UploadSummaryResponse)
 async def upload_prescriptions(
     file: UploadFile,
+    file_format: Annotated[Literal["standard", "export"], Query(alias="format")] = "standard",
     use_case: UploadAuditUseCase = Depends(get_upload_audit_use_case),
 ) -> UploadSummaryResponse:
     extension = PurePath(file.filename or "").suffix.lower()
-    parser_class = _PARSERS.get(extension)
+    accepted = _PARSERS[file_format]
+    parser_class = accepted.get(extension)
     if parser_class is None:
-        raise HTTPException(status_code=400, detail="Unsupported file type; use .json or .csv")
+        allowed = " or ".join(accepted)
+        raise HTTPException(
+            status_code=400, detail=f"Unsupported file type for '{file_format}' format; use {allowed}"
+        )
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File is too large")

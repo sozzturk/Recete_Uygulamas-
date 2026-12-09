@@ -6,6 +6,10 @@
   var SEVERITIES = [['error', 'Error'], ['warning', 'Warning']];
   var SOURCES = [['sut_service', 'SUT servisi'], ['local', 'Yerel']];
   var MAX_BYTES = 5 * 1024 * 1024;
+  var FORMATS = {
+    standard: { extensions: ['json', 'csv'], label: '.json veya .csv' },
+    'export': { extensions: ['csv', 'txt', 'tsv'], label: '.csv, .txt veya .tsv' }
+  };
 
   function toggleFilter(selected, value) {
     // value === null -> "Tümü": filtreyi temizle. Aksi halde değeri aç/kapat.
@@ -32,9 +36,11 @@
     return out;
   }
 
-  function describeUploadError(status) {
+  function formatOf(format) { return FORMATS[format] || FORMATS.standard; }
+
+  function describeUploadError(status, format) {
     switch (status) {
-      case 400: return 'Desteklenmeyen dosya türü. Yalnızca .json veya .csv dosyası yükleyin.';
+      case 400: return 'Desteklenmeyen dosya türü. Bu biçim için yalnızca ' + formatOf(format).label + ' dosyası yükleyin.';
       case 413: return 'Dosya çok büyük. En fazla 5 MB yükleyebilirsiniz.';
       case 422: return 'Dosya okunamadı: biçim ya da alanlar geçersiz (boş dosya, eksik alan, hatalı tarih veya miktar olabilir).';
       case 503: return 'SUT servisine ulaşılamadı; denetim tamamlanamadı. Daha sonra tekrar deneyin.';
@@ -42,16 +48,18 @@
     }
   }
 
-  function validateFile(file) {
+  function validateFile(file, format) {
     if (!file) return 'Lütfen bir dosya seçin.';
-    if (!/\.(json|csv)$/i.test(file.name)) return describeUploadError(400);
+    var match = /\.([A-Za-z0-9]+)$/.exec(file.name);
+    var extension = match ? match[1].toLowerCase() : '';
+    if (formatOf(format).extensions.indexOf(extension) === -1) return describeUploadError(400, format);
     if (file.size > MAX_BYTES) return describeUploadError(413);
     return null;
   }
 
   var api = {
     toggleFilter: toggleFilter, findingMatches: findingMatches, filterPrescriptions: filterPrescriptions,
-    describeUploadError: describeUploadError, validateFile: validateFile
+    describeUploadError: describeUploadError, validateFile: validateFile, formatOf: formatOf
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
@@ -154,7 +162,8 @@
   async function onSubmit(event) {
     event.preventDefault();
     var file = $('file-input').files[0];
-    var problem = validateFile(file);
+    var format = $('format-select').value;
+    var problem = validateFile(file, format);
     if (problem) { clearResults(); setStatus(problem, 'error'); return; }
     var button = $('upload-button');
     button.disabled = true;
@@ -163,8 +172,8 @@
     try {
       var form = new FormData();
       form.append('file', file);
-      var response = await fetch('/v1/prescriptions/upload', { method: 'POST', body: form });
-      if (!response.ok) { setStatus(describeUploadError(response.status), 'error'); return; }
+      var response = await fetch('/v1/prescriptions/upload?format=' + encodeURIComponent(format), { method: 'POST', body: form });
+      if (!response.ok) { setStatus(describeUploadError(response.status, format), 'error'); return; }
       renderSummary(await response.json());
       setStatus('Denetim tamamlandı.', 'info');
     } catch (e) {
@@ -174,5 +183,9 @@
     }
   }
 
+  $('format-select').addEventListener('change', function () {
+    $('file-input').accept = formatOf($('format-select').value).extensions.map(function (e) { return '.' + e; }).join(',');
+    $('file-input').value = '';
+  });
   $('upload-form').addEventListener('submit', onSubmit);
 })(typeof window !== 'undefined' ? window : this);

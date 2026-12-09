@@ -185,3 +185,45 @@ def test_client_side_filter_and_error_logic(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+# ------------------------------------------------------------ file format selection
+def test_ui_offers_standard_and_export_formats_and_sends_the_choice():
+    html = client.get("/ui").text
+    assert 'id="format-select"' in html
+    assert 'value="standard" selected' in html and 'value="export"' in html
+    js = (UI_DIR / "ui.js").read_text(encoding="utf-8")
+    assert "/v1/prescriptions/upload?format=" in js
+
+
+FORMAT_HARNESS = r"""
+const ui = require(process.argv[2]);
+const assert = require('assert');
+const ok = (name, format) => ui.validateFile({ name, size: 10 }, format);
+// default and "standard" behave as before
+assert.strictEqual(ok('a.json'), null);
+assert.strictEqual(ok('a.CSV', 'standard'), null);
+assert.ok(ok('a.txt'));
+assert.ok(ok('a.tsv', 'standard'));
+// export format
+for (const name of ['a.csv', 'a.TXT', 'a.tsv']) assert.strictEqual(ok(name, 'export'), null);
+assert.ok(ok('a.json', 'export'));
+assert.ok(ok('noextension', 'export'));
+assert.ok(ok('.csv.exe', 'export'));
+// messages name the accepted types of the chosen format
+assert.ok(ui.describeUploadError(400, 'export').includes('.tsv'));
+assert.ok(ui.describeUploadError(400, 'standard').includes('.json'));
+assert.ok(ui.describeUploadError(400).includes('.json'));
+assert.ok(ui.describeUploadError(400, 'unknown-format').includes('.json'));
+assert.strictEqual(ui.validateFile({ name: 'a.txt', size: 6 * 1024 * 1024 }, 'export'), ui.describeUploadError(413));
+console.log('ok');
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_client_side_validation_is_format_aware(tmp_path):
+    harness = tmp_path / "format_harness.js"
+    harness.write_text(FORMAT_HARNESS, encoding="utf-8")
+    result = subprocess.run(["node", str(harness), str(UI_DIR / "ui.js")], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
