@@ -4,7 +4,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
 from app.api.ui_routes import UI_DIR, ui_router
-from app.core.errors import SutServiceError
+from app.core.errors import AuditStorageError, SutServiceError
 
 app = FastAPI(title="E-Recete Audit API", version="0.1.0")
 app.include_router(router)
@@ -18,3 +18,9 @@ async def sut_service_error_handler(request: Request, exc: SutServiceError) -> J
     return JSONResponse(
         status_code=503, content={"detail": "SUT service is unavailable; audit could not be completed"}
     )
+
+
+@app.exception_handler(AuditStorageError)
+async def audit_storage_error_handler(request: Request, exc: AuditStorageError) -> JSONResponse:
+    # Only reached by the history endpoints: saving problems never fail an audit itself.
+    return JSONResponse(status_code=503, content={"detail": "Audit history is unavailable"})

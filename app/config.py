@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     sut_service_url: str = ""
     sut_service_timeout: float = 5.0
     sut_service_cache_ttl: float = 300.0  # seconds; 0 disables caching
+    database_url: str = "sqlite:///./data/audit.db"  # empty value disables audit history
     sut_service_fail_open: bool = False  # True: continue with local rules if SUT is down
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")

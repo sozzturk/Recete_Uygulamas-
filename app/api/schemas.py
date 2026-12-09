@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
 from app.application.use_cases import BatchAuditSummary
-from app.core.models import AuditReport, Prescription, PrescriptionItem
+from app.core.models import AuditSessionDetail, AuditSessionSummary, AuditReport, Prescription, PrescriptionItem
 
 
 class PrescriptionItemRequest(BaseModel):
@@ -85,6 +85,7 @@ class BatchPrescriptionRequest(BaseModel):
 
 class BatchAuditResponse(BaseModel):
     results: list[AuditReportResponse]
+    audit_id: str | None = None  # saved history session, if any
 
 
 class PrescriptionSummaryResponse(BaseModel):
@@ -99,6 +100,7 @@ class UploadSummaryResponse(BaseModel):
     error_prescriptions: int
     warning_prescriptions: int
     prescriptions: list[PrescriptionSummaryResponse]
+    audit_id: str | None = None  # saved history session, if any
 
     @classmethod
     def from_domain(cls, summary: BatchAuditSummary) -> "UploadSummaryResponse":
@@ -107,6 +109,7 @@ class UploadSummaryResponse(BaseModel):
             passed_prescriptions=summary.passed_prescriptions,
             error_prescriptions=summary.error_prescriptions,
             warning_prescriptions=summary.warning_prescriptions,
+            audit_id=summary.audit_id,
             prescriptions=[
                 PrescriptionSummaryResponse(
                     prescription_id=item.prescription_id,
@@ -116,5 +119,56 @@ class UploadSummaryResponse(BaseModel):
                     ).findings,
                 )
                 for item in summary.prescriptions
+            ],
+        )
+
+
+class AuditSessionSummaryResponse(BaseModel):
+    audit_id: str
+    created_at: datetime
+    source: str  # "single" | "batch" | "upload"
+    file_format: str | None
+    total_prescriptions: int
+    passed_prescriptions: int
+    error_prescriptions: int
+    warning_prescriptions: int
+
+    @classmethod
+    def from_domain(cls, summary: AuditSessionSummary) -> "AuditSessionSummaryResponse":
+        return cls(
+            audit_id=summary.audit_id,
+            created_at=summary.created_at,
+            source=summary.source,
+            file_format=summary.file_format,
+            total_prescriptions=summary.counts.total_prescriptions,
+            passed_prescriptions=summary.counts.passed_prescriptions,
+            error_prescriptions=summary.counts.error_prescriptions,
+            warning_prescriptions=summary.counts.warning_prescriptions,
+        )
+
+
+class AuditListResponse(BaseModel):
+    audits: list[AuditSessionSummaryResponse]
+    limit: int
+    offset: int
+
+
+class AuditDetailResponse(AuditSessionSummaryResponse):
+    """Same shape as UploadSummaryResponse plus the session metadata."""
+
+    prescriptions: list[PrescriptionSummaryResponse]
+
+    @classmethod
+    def from_detail(cls, detail: AuditSessionDetail) -> "AuditDetailResponse":
+        base = AuditSessionSummaryResponse.from_domain(detail.summary)
+        return cls(
+            **base.model_dump(),
+            prescriptions=[
+                PrescriptionSummaryResponse(
+                    prescription_id=report.prescription_id,
+                    passed=report.passed,
+                    findings=AuditReportResponse.from_domain(report).findings,
+                )
+                for report in detail.reports
             ],
         )

@@ -42,6 +42,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .chip { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: .25rem .85rem; }
 .chip[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .list { display: flex; flex-direction: column; gap: .6rem; }
+.panel.history { margin-top: 1rem; }
+.history-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.history-head h2 { margin: 0; }
+.history-list { list-style: none; margin: .5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; max-height: 17rem; overflow-y: auto; }
+.history-item { width: 100%; text-align: left; display: flex; flex-wrap: wrap; gap: .25rem 1rem; justify-content: space-between; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: .45rem .8rem; }
+.history-item[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.history-title { font-weight: 600; }
+.history-meta { color: var(--muted); font-size: .9rem; }
 details.rx { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 details.rx summary { cursor: pointer; padding: .6rem 1rem; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .rx-id { font-weight: 700; }

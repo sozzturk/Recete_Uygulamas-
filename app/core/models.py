@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from datetime import date
+from collections.abc import Sequence
+from datetime import date, datetime
 from typing import Any
 
 SOURCE_LOCAL = "local"
@@ -77,3 +78,44 @@ class AuditReport:
     @property
     def passed(self) -> bool:
         return not any(finding.severity == "error" for finding in self.findings)
+
+
+# ----------------------------------------------------------------------------- audit history
+# Privacy: these models deliberately have no patient fields (national ID, name, phone, patient id)
+# and no uploaded file names. They are built from AuditReport, which carries none either.
+AUDIT_SOURCES = ("single", "batch", "upload")
+
+
+@dataclass(frozen=True)
+class AuditCounts:
+    total_prescriptions: int
+    passed_prescriptions: int  # no "error" finding
+    error_prescriptions: int  # at least one "error" finding
+    warning_prescriptions: int  # at least one "warning" finding
+
+    @classmethod
+    def from_reports(cls, reports: Sequence[AuditReport]) -> "AuditCounts":
+        def has(report: AuditReport, severity: str) -> bool:
+            return any(f.severity == severity for f in report.findings)
+
+        return cls(
+            total_prescriptions=len(reports),
+            passed_prescriptions=sum(r.passed for r in reports),
+            error_prescriptions=sum(has(r, "error") for r in reports),
+            warning_prescriptions=sum(has(r, "warning") for r in reports),
+        )
+
+
+@dataclass(frozen=True)
+class AuditSessionSummary:
+    audit_id: str
+    created_at: datetime  # timezone-aware, UTC
+    source: str  # one of AUDIT_SOURCES
+    file_format: str | None  # "standard" / "export" for uploads, otherwise None
+    counts: AuditCounts
+
+
+@dataclass(frozen=True)
+class AuditSessionDetail:
+    summary: AuditSessionSummary
+    reports: tuple[AuditReport, ...] = field(default_factory=tuple)

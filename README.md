@@ -11,9 +11,9 @@ tanımlı arayüzleri (port) gerçekler; `core` dış katmanlara bağımlı değ
 
 | Katman | Konum | İçerik |
 |---|---|---|
-| core | `app/core` | `Prescription`, `PrescriptionItem`, `RuleDefinition`, `AuditFinding`, `AuditReport`, `RuleEngine`, `RuleProviderPort`, `SutRuleProviderPort`, `PrescriptionParserPort`, `SutServiceError` |
-| application | `app/application` | `AuditPrescriptionUseCase`, `BatchAuditUseCase`, `UploadAuditUseCase`, `BatchAuditSummary` |
-| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `ExportPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider` |
+| core | `app/core` | `Prescription`, `PrescriptionItem`, `RuleDefinition`, `AuditFinding`, `AuditReport`, `RuleEngine`, `RuleProviderPort`, `SutRuleProviderPort`, `PrescriptionParserPort`, `AuditRepositoryPort`, `AuditSessionSummary/Detail`, `SutServiceError`, `AuditStorageError` |
+| application | `app/application` | `AuditPrescriptionUseCase`, `BatchAuditUseCase`, `UploadAuditUseCase`, `AuditHistoryUseCase`, `BatchAuditSummary` |
+| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `ExportPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider`, `SqlAlchemyAuditRepository` (SQLAlchemy) |
 | api | `app/api` | FastAPI router'ları, Pydantic şemaları, bağımlılık kablolaması |
 
 Adaptörler değiştirilebilirdir; ileride Medula/harici web servisi adaptörleri eklenebilir.
@@ -48,10 +48,15 @@ Kullanım:
    gruplar arasında "ve"); örneğin Error + SUT servisi yalnızca SUT servisinden gelen error bulgularını
    gösterir. **Tümü** o grubun filtresini temizler; iki grup da "Tümü" iken bulgusu olmayan reçeteler
    dahil hepsi listelenir. Reçeteye tıklayınca bulguları (kural, mesaj, kalem kodu, kaynak) açılır.
-4. **Hatalar:** desteklenmeyen uzantı (400), 5 MB üstü dosya (413), okunamayan/bozuk dosya (422) ve
+4. **Geçmiş Denetimler:** sayfanın üstünde önceki denetimler (kaynak, tarih ve sayaçlarla) listelenir;
+   birine tıklayınca özet kartları, filtreler ve bulgular o denetim için yüklenir. Her yüklemeden sonra liste
+   kendiliğinden yenilenir (**Yenile** düğmesi de vardır). Kayıt servisi kapalıysa listede bir uyarı gösterilir,
+   yükleme ve filtreleme çalışmaya devam eder.
+5. **Hatalar:** desteklenmeyen uzantı (400), 5 MB üstü dosya (413), okunamayan/bozuk dosya (422) ve
    SUT servisine ulaşılamaması (503) ekranda açıklayıcı mesajla gösterilir.
 
-Gizlilik: arayüz reçete/hasta verisini yalnızca bellekte tutar; konsola, `localStorage`/`sessionStorage`'a
+Gizlilik: arayüz reçete/hasta verisini yalnızca bellekte tutar (geçmiş verisi sunucudan okunur ve
+yalnızca ekranda gösterilir); konsola, `localStorage`/`sessionStorage`'a
 veya çerezlere yazmaz, veriyi DOM'a `textContent` ile ekler (HTML enjeksiyonu yok). Sayfa
 `Cache-Control: no-store` ve yalnızca aynı kaynağa izin veren bir `Content-Security-Policy` ile gelir.
 Bu kurallar testlerle korunur (`tests/test_ui.py`).
@@ -61,6 +66,7 @@ Bu kurallar testlerle korunur (`tests/test_ui.py`).
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `APP_ENV` | `development` | Ortam etiketi |
+| `DATABASE_URL` | `sqlite:///./data/audit.db` | Denetim geçmişi veritabanı (SQLAlchemy URL); boş değer geçmişi kapatır |
 | `RULE_PROVIDER` | `json` | `json` veya `mock` |
 | `RULES_FILE` | `data/sample_rules.json` | `json` sağlayıcısı için kural dosyası |
 | `SUT_SERVICE_ENABLED` | `false` | SUT servis kurallarını denetime dahil eder |
@@ -80,6 +86,8 @@ Bu kurallar testlerle korunur (`tests/test_ui.py`).
 | GET | `/ui` | Eczacı web arayüzü (`/` buraya yönlendirir; OpenAPI'de listelenmez) |
 | POST | `/v1/prescriptions/check` | Tek reçeteyi denetler (JSON gövde) |
 | POST | `/v1/prescriptions/batch-check` | Reçete listesini denetler: `{"prescriptions": [...]}` (en az 1 reçete) |
+| GET | `/v1/audits` | Geçmiş denetim oturumları (yeniden eskiye; `limit` 1-200, `offset`) |
+| GET | `/v1/audits/{audit_id}` | Seçilen denetimin reçete ve bulgu detayı (yoksa 404) |
 | POST | `/v1/prescriptions/upload` | `.json`/`.csv` (standart) veya dışa aktarma dosyası (`?format=export`) yükler, özet rapor döner |
 
 Reçete gövdesi:
@@ -193,6 +201,37 @@ geçerlilik kuralları nedeniyle farklı bulgular çıkabilir).
 - **Bozuk veri:** zorunlu sütun eksikliği, okunamayan tarih/sayı/süre, boş dosya ve çözülemeyen kodlama
   **422** döner. Hata mesajları yalnızca satır numarası ve alan adı içerir; hücre değerleri (hasta/reçete
   verisi) mesajlara ve loglara yazılmaz.
+
+## Denetim geçmişi (veritabanı)
+
+Tekil (`/check`), toplu (`/batch-check`) ve yükleme (`/upload`) denetimlerinin sonuçları
+SQLAlchemy ile `DATABASE_URL` adresindeki veritabanına kaydedilir. Varsayılan yerel SQLite
+dosyasıdır (`./data/audit.db`, Git'e eklenmez: `*.db`, `*.sqlite3` `.gitignore`'dadır; klasör ve
+tablolar ilk kullanımda otomatik oluşturulur). PostgreSQL uyumlu şema kullanılır:
+
+```
+DATABASE_URL=postgresql+psycopg://kullanici:sifre@localhost:5432/erecete   # pip install "psycopg[binary]"
+```
+
+Şema sürüm yönetimi (migration) yoktur; tablolar `create_all` ile oluşturulur, şema değişirse
+yeni bir veritabanı kullanın veya Alembic ekleyin.
+
+- **Ne saklanır:** oturum (kimlik, zaman, kaynak: `single`/`batch`/`upload`, yükleme biçimi: `standard`/`export`),
+  sayaçlar, reçete numarası ve bulgular (kural, önem, `local`/`sut_service` kaynağı, mesaj, alan, ilaç kodu).
+- **Ne saklanmaz:** hasta T.C. kimlik no, ad-soyad, telefon, hasta no, ilaç adı ve yüklenen dosyanın adı.
+  Modellerde ve tablolarda bu alanlar yoktur; test, tablo sütunlarını izin listesiyle sınar, bu yüzden
+  yeni bir sütun eklemek testi bilinçli olarak bozar.
+- **Hata davranışı:** kayıt başarısız olursa (veritabanı kapalı vb.) denetim yine normal sonucunu döner;
+  yalnızca genel bir uyarı loglanır (veri içermez) ve `audit_id` `null` olur. Geçmiş uç noktaları
+  veritabanı kapalı/devre dışıysa **503** döner. Geçersiz `DATABASE_URL` uygulamayı başlatırken/ilk
+  istekte hata verir (URL hata mesajında gösterilmez).
+- **Denetim kimliği:** `/upload` ve `/batch-check` yanıtında `audit_id`, `/check` yanıtında `X-Audit-Id`
+  başlığı olarak döner.
+
+`GET /v1/audits` yanıtı: `{"audits": [{"audit_id", "created_at", "source", "file_format",
+"total_prescriptions", "passed_prescriptions", "error_prescriptions", "warning_prescriptions"}], "limit", "offset"}`.
+`GET /v1/audits/{audit_id}` aynı alanlara ek olarak `prescriptions` (reçete + bulgular) döner; biçimi `/upload`
+yanıtıyla aynıdır.
 
 ## Kurallar
 

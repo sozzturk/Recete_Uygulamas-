@@ -227,3 +227,71 @@ def test_client_side_validation_is_format_aware(tmp_path):
     result = subprocess.run(["node", str(harness), str(UI_DIR / "ui.js")], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+# ------------------------------------------------------------ audit history section
+def test_ui_has_history_section_that_keeps_upload_and_filters():
+    html = client.get("/ui").text
+    for element_id in ("history-list", "history-refresh", "history-status", "results-origin", "upload-form", "prescription-list"):
+        assert f'id="{element_id}"' in html
+    assert "Geçmiş Denetimler" in html
+    js = (UI_DIR / "ui.js").read_text(encoding="utf-8")
+    assert "/v1/audits" in js and "encodeURIComponent(session.audit_id)" in js
+
+
+def test_history_api_has_every_field_the_ui_reads():
+    from app.api import dependencies
+    from app.application.use_cases import AuditHistoryUseCase
+    from app.core.models import AuditFinding, AuditReport
+    from app.infrastructure.audit_repository import SqlAlchemyAuditRepository
+    from app.infrastructure.database import create_db_engine
+
+    repository = SqlAlchemyAuditRepository(create_db_engine("sqlite://"))
+    audit_id = repository.save(
+        "upload", "export", [AuditReport("rx-1", (AuditFinding("r", "error", "m", "quantity", "A", "local"),))]
+    ).audit_id
+    app.dependency_overrides[dependencies.get_audit_history_use_case] = lambda: AuditHistoryUseCase(repository)
+    try:
+        listing = client.get("/v1/audits").json()
+        detail = client.get(f"/v1/audits/{audit_id}").json()
+    finally:
+        app.dependency_overrides.clear()
+    js = (UI_DIR / "ui.js").read_text(encoding="utf-8")
+    entry = listing["audits"][0]
+    for key in ("audit_id", "created_at", "source", "file_format", "total_prescriptions",
+                "passed_prescriptions", "error_prescriptions", "warning_prescriptions"):
+        assert key in entry and key in js
+    # the detail payload can be rendered by the same code that renders an upload result
+    for key in ("total_prescriptions", "passed_prescriptions", "error_prescriptions", "warning_prescriptions", "prescriptions"):
+        assert key in detail
+    assert {"prescription_id", "passed", "findings"} <= set(detail["prescriptions"][0])
+    assert {"rule_id", "severity", "source", "message", "item_code"} <= set(detail["prescriptions"][0]["findings"][0])
+    assert "audits" in listing and "audits" in js
+
+
+HISTORY_HARNESS = r"""
+const ui = require(process.argv[2]);
+const assert = require('assert');
+const s = (o) => Object.assign({ audit_id: 'a'.repeat(32), created_at: '2026-06-15T10:00:00Z', source: 'batch', file_format: null,
+  total_prescriptions: 9, passed_prescriptions: 5, error_prescriptions: 4, warning_prescriptions: 3 }, o);
+assert.strictEqual(ui.describeSession(s({})).title, 'Toplu kontrol');
+assert.strictEqual(ui.describeSession(s({ source: 'single' })).title, 'Tekil kontrol');
+assert.strictEqual(ui.describeSession(s({ source: 'upload', file_format: 'standard' })).title, 'Dosya yükleme (standart)');
+assert.strictEqual(ui.describeSession(s({ source: 'upload', file_format: 'export' })).title, 'Dosya yükleme (dışa aktarma)');
+assert.strictEqual(ui.describeSession(s({ source: 'upload', file_format: 'weird' })).title, 'Dosya yükleme');
+assert.strictEqual(ui.describeSession(s({ source: 'mystery' })).title, 'Denetim');
+assert.strictEqual(ui.describeSession(s({})).meta, '9 reçete · 5 hatasız · 4 error · 3 warning');
+assert.ok(ui.describeHistoryError(404).includes('bulunamadı'));
+assert.ok(ui.describeHistoryError(503).includes('görüntülenemiyor'));
+assert.ok(ui.describeHistoryError(500).includes('500'));
+console.log('ok');
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+def test_client_side_history_helpers(tmp_path):
+    harness = tmp_path / "history_harness.js"
+    harness.write_text(HISTORY_HARNESS, encoding="utf-8")
+    result = subprocess.run(["node", str(harness), str(UI_DIR / "ui.js")], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"

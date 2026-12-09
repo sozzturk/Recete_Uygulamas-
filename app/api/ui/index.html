@@ -30,8 +30,18 @@
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
 
+    <section class="panel history" aria-labelledby="history-title">
+      <div class="history-head">
+        <h2 id="history-title">Geçmiş Denetimler</h2>
+        <button id="history-refresh" type="button" class="chip">Yenile</button>
+      </div>
+      <p id="history-status" class="hint" role="status" aria-live="polite"></p>
+      <ul id="history-list" class="history-list"></ul>
+    </section>
+
     <section id="results" class="hidden" aria-labelledby="summary-title">
       <h2 id="summary-title">Özet</h2>
+      <p id="results-origin" class="hint"></p>
       <div class="cards">
         <div class="card"><span class="card-label">Toplam reçete</span><strong id="count-total">0</strong></div>
         <div class="card card-ok"><span class="card-label">Hatasız</span><strong id="count-passed">0</strong></div>

@@ -1,11 +1,27 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from app.core.errors import SutServiceError
-from app.core.models import SOURCE_SUT_SERVICE, AuditFinding, AuditReport, Prescription, RuleDefinition
-from app.core.ports import PrescriptionParserPort, RuleProviderPort, SutRuleProviderPort
+from app.core.errors import AuditStorageError, SutServiceError
+from app.core.models import (
+    SOURCE_SUT_SERVICE,
+    AuditCounts,
+    AuditFinding,
+    AuditReport,
+    AuditSessionDetail,
+    AuditSessionSummary,
+    Prescription,
+    RuleDefinition,
+)
+from app.core.ports import (
+    AuditRepositoryPort,
+    PrescriptionParserPort,
+    RuleProviderPort,
+    SutRuleProviderPort,
+)
 from app.core.rule_engine import RuleEngine
 
+logger = logging.getLogger(__name__)
 
 SUT_UNAVAILABLE_FINDING = AuditFinding(
     rule_id="sut-service-unavailable",
@@ -39,6 +55,26 @@ def _collect_rules(
     return rules, False
 
 
+def _record(
+    repository: AuditRepositoryPort | None,
+    source: str,
+    file_format: str | None,
+    reports: Sequence[AuditReport],
+) -> str | None:
+    """Persist an audit session and return its id.
+
+    A storage failure never fails the audit itself: the result is still returned to the caller
+    (audit_id is then None) and only a generic warning is logged (no prescription data).
+    """
+    if repository is None or not reports:
+        return None
+    try:
+        return repository.save(source, file_format, reports).audit_id
+    except AuditStorageError:
+        logger.warning("Audit result could not be saved to the history store")
+        return None
+
+
 def _flag_degraded(report: AuditReport, degraded: bool) -> AuditReport:
     if not degraded:
         return report
@@ -52,15 +88,20 @@ class AuditPrescriptionUseCase:
         rule_engine: RuleEngine | None = None,
         sut_provider: SutRuleProviderPort | None = None,
         sut_fail_open: bool = False,
+        repository: AuditRepositoryPort | None = None,
     ):
         self._rule_provider = rule_provider
         self._rule_engine = rule_engine or RuleEngine()
         self._sut_provider = sut_provider
         self._sut_fail_open = sut_fail_open
+        self._repository = repository
+        self.last_audit_id: str | None = None  # id of the session saved by the last execute()
 
     def execute(self, prescription: Prescription) -> AuditReport:
         rules, degraded = _collect_rules(self._rule_provider, self._sut_provider, self._sut_fail_open)
-        return _flag_degraded(self._rule_engine.evaluate(prescription, rules), degraded)
+        report = _flag_degraded(self._rule_engine.evaluate(prescription, rules), degraded)
+        self.last_audit_id = _record(self._repository, "single", None, [report])
+        return report
 
 
 class BatchAuditUseCase:
@@ -70,18 +111,29 @@ class BatchAuditUseCase:
         rule_engine: RuleEngine | None = None,
         sut_provider: SutRuleProviderPort | None = None,
         sut_fail_open: bool = False,
+        repository: AuditRepositoryPort | None = None,
     ):
         self._rule_provider = rule_provider
         self._rule_engine = rule_engine or RuleEngine()
         self._sut_provider = sut_provider
         self._sut_fail_open = sut_fail_open
+        self._repository = repository
+        self.last_audit_id: str | None = None
 
-    def execute(self, prescriptions: Sequence[Prescription]) -> list[AuditReport]:
+    def execute(
+        self,
+        prescriptions: Sequence[Prescription],
+        *,
+        source: str = "batch",
+        file_format: str | None = None,
+    ) -> list[AuditReport]:
         rules, degraded = _collect_rules(self._rule_provider, self._sut_provider, self._sut_fail_open)
-        return [
+        reports = [
             _flag_degraded(self._rule_engine.evaluate(prescription, rules), degraded)
             for prescription in prescriptions
         ]
+        self.last_audit_id = _record(self._repository, source, file_format, reports)
+        return reports
 
 
 @dataclass(frozen=True)
@@ -105,21 +157,23 @@ class BatchAuditSummary:
     error_prescriptions: int
     warning_prescriptions: int
     prescriptions: tuple[PrescriptionAuditSummary, ...]
+    audit_id: str | None = None  # id of the saved history session (None if not saved)
 
     @classmethod
-    def from_reports(cls, reports: Sequence[AuditReport]) -> "BatchAuditSummary":
-        def has(report: AuditReport, severity: str) -> bool:
-            return any(f.severity == severity for f in report.findings)
-
+    def from_reports(
+        cls, reports: Sequence[AuditReport], audit_id: str | None = None
+    ) -> "BatchAuditSummary":
+        counts = AuditCounts.from_reports(reports)
         return cls(
-            total_prescriptions=len(reports),
-            passed_prescriptions=sum(report.passed for report in reports),
-            error_prescriptions=sum(has(r, "error") for r in reports),
-            warning_prescriptions=sum(has(r, "warning") for r in reports),
+            total_prescriptions=counts.total_prescriptions,
+            passed_prescriptions=counts.passed_prescriptions,
+            error_prescriptions=counts.error_prescriptions,
+            warning_prescriptions=counts.warning_prescriptions,
             prescriptions=tuple(
                 PrescriptionAuditSummary(r.prescription_id, r.passed, r.findings)
                 for r in reports
             ),
+            audit_id=audit_id,
         )
 
 
@@ -133,11 +187,37 @@ class UploadAuditUseCase:
     def __init__(self, batch_use_case: BatchAuditUseCase):
         self._batch_use_case = batch_use_case
 
-    def execute(self, content: bytes, parser: PrescriptionParserPort) -> BatchAuditSummary:
+    def execute(
+        self, content: bytes, parser: PrescriptionParserPort, file_format: str | None = None
+    ) -> BatchAuditSummary:
         try:
             prescriptions = parser.parse(content)
         except ValueError:  # message deliberately dropped: it may echo patient data
             raise InvalidPrescriptionFileError("Malformed prescription file") from None
         if not prescriptions:
             raise InvalidPrescriptionFileError("File contains no prescriptions")
-        return BatchAuditSummary.from_reports(self._batch_use_case.execute(prescriptions))
+        reports = self._batch_use_case.execute(prescriptions, source="upload", file_format=file_format)
+        return BatchAuditSummary.from_reports(reports, self._batch_use_case.last_audit_id)
+
+
+class AuditNotFoundError(LookupError):
+    """No stored audit session has the requested id."""
+
+
+class AuditHistoryUseCase:
+    """Read side of the audit history: list sessions and fetch one with its findings."""
+
+    MAX_LIMIT = 200
+
+    def __init__(self, repository: AuditRepositoryPort):
+        self._repository = repository
+
+    def list_sessions(self, limit: int = 50, offset: int = 0) -> list[AuditSessionSummary]:
+        limit = max(1, min(limit, self.MAX_LIMIT))
+        return list(self._repository.list_sessions(limit=limit, offset=max(0, offset)))
+
+    def get_session(self, audit_id: str) -> AuditSessionDetail:
+        detail = self._repository.get_session(audit_id)
+        if detail is None:
+            raise AuditNotFoundError("Audit not found")
+        return detail

@@ -57,15 +57,36 @@
     return null;
   }
 
+  var SOURCE_LABELS = { single: 'Tekil kontrol', batch: 'Toplu kontrol', upload: 'Dosya yükleme' };
+  var FORMAT_LABELS = { standard: 'standart', 'export': 'dışa aktarma' };
+
+  // Geçmiş satırı için başlık ve sayaç metni (tarih DOM tarafında yerel saate çevrilir).
+  function describeSession(session) {
+    var title = SOURCE_LABELS[session.source] || 'Denetim';
+    if (session.source === 'upload' && FORMAT_LABELS[session.file_format]) {
+      title += ' (' + FORMAT_LABELS[session.file_format] + ')';
+    }
+    var meta = session.total_prescriptions + ' reçete · ' + session.passed_prescriptions + ' hatasız · ' +
+      session.error_prescriptions + ' error · ' + session.warning_prescriptions + ' warning';
+    return { title: title, meta: meta };
+  }
+
+  function describeHistoryError(status) {
+    if (status === 404) return 'Denetim bulunamadı.';
+    if (status === 503) return 'Geçmiş denetimler şu anda görüntülenemiyor (kayıt servisi kapalı veya erişilemiyor).';
+    return 'Geçmiş alınamadı (kod ' + status + ').';
+  }
+
   var api = {
     toggleFilter: toggleFilter, findingMatches: findingMatches, filterPrescriptions: filterPrescriptions,
-    describeUploadError: describeUploadError, validateFile: validateFile, formatOf: formatOf
+    describeUploadError: describeUploadError, validateFile: validateFile, formatOf: formatOf,
+    describeSession: describeSession, describeHistoryError: describeHistoryError
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
 
   // ---------------------------------------------------------------- DOM
-  var state = { summary: null, filters: { severity: [], source: [] } };
+  var state = { summary: null, filters: { severity: [], source: [] }, selectedAudit: null };
   var $ = function (id) { return document.getElementById(id); };
 
   function el(tag, className, text) {
@@ -153,6 +174,57 @@
     renderList();
   }
 
+  function formatWhen(iso) {
+    var date = new Date(iso);
+    return isNaN(date.getTime()) ? '' : date.toLocaleString('tr-TR');
+  }
+
+  function setHistoryStatus(message) { $('history-status').textContent = message || ''; }
+
+  function renderHistory(sessions) {
+    var list = $('history-list');
+    list.replaceChildren();
+    if (sessions.length === 0) { setHistoryStatus('Henüz kayıtlı denetim yok.'); return; }
+    setHistoryStatus('');
+    sessions.forEach(function (session) {
+      var text = describeSession(session);
+      var item = el('li');
+      var button = el('button', 'history-item');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(session.audit_id === state.selectedAudit));
+      button.appendChild(el('span', 'history-title', text.title + ' · ' + formatWhen(session.created_at)));
+      button.appendChild(el('span', 'history-meta', text.meta));
+      button.addEventListener('click', function () { openAudit(session, text.title); });
+      item.appendChild(button);
+      list.appendChild(item);
+    });
+  }
+
+  async function loadHistory() {
+    try {
+      var response = await fetch('/v1/audits?limit=50');
+      if (!response.ok) { $('history-list').replaceChildren(); setHistoryStatus(describeHistoryError(response.status)); return; }
+      renderHistory((await response.json()).audits);
+    } catch (e) {
+      setHistoryStatus('Geçmiş alınamadı. Sunucuya bağlanılamadı.');
+    }
+  }
+
+  async function openAudit(session, title) {
+    try {
+      var response = await fetch('/v1/audits/' + encodeURIComponent(session.audit_id));
+      if (!response.ok) { setHistoryStatus(describeHistoryError(response.status)); return; }
+      state.selectedAudit = session.audit_id;
+      renderSummary(await response.json());
+      $('results-origin').textContent = 'Geçmiş denetim: ' + title + ' · ' + formatWhen(session.created_at);
+      setStatus('', '');
+      loadHistory();
+      $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      setHistoryStatus('Geçmiş alınamadı. Sunucuya bağlanılamadı.');
+    }
+  }
+
   function clearResults() {
     state.summary = null;
     $('results').classList.add('hidden');
@@ -174,8 +246,12 @@
       form.append('file', file);
       var response = await fetch('/v1/prescriptions/upload?format=' + encodeURIComponent(format), { method: 'POST', body: form });
       if (!response.ok) { setStatus(describeUploadError(response.status, format), 'error'); return; }
-      renderSummary(await response.json());
-      setStatus('Denetim tamamlandı.', 'info');
+      var summary = await response.json();
+      state.selectedAudit = summary.audit_id || null;
+      renderSummary(summary);
+      $('results-origin').textContent = 'Şu anki yükleme';
+      setStatus(summary.audit_id ? 'Denetim tamamlandı.' : 'Denetim tamamlandı. Not: sonuç geçmişe kaydedilemedi.', 'info');
+      loadHistory();
     } catch (e) {
       setStatus('Sunucuya bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.', 'error');
     } finally {
@@ -188,4 +264,6 @@
     $('file-input').value = '';
   });
   $('upload-form').addEventListener('submit', onSubmit);
+  $('history-refresh').addEventListener('click', loadHistory);
+  loadHistory();
 })(typeof window !== 'undefined' ? window : this);
