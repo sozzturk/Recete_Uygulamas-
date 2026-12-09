@@ -17,6 +17,7 @@ from app.core.ports import (
     AuditRepositoryPort,
     PrescriptionParserPort,
     RuleProviderPort,
+    RuleRepositoryPort,
     SutRuleProviderPort,
 )
 from app.core.rule_engine import RuleEngine
@@ -221,3 +222,19 @@ class AuditHistoryUseCase:
         if detail is None:
             raise AuditNotFoundError("Audit not found")
         return detail
+
+
+class SeedDefaultRulesUseCase:
+    """Copies default local rules into the rule store without overwriting anything.
+
+    Only rule_ids that are not stored yet are inserted, so rules edited or disabled in the
+    store keep their state across restarts. (A *deleted* default rule is seeded again on the next
+    start - disable a rule instead of deleting it.)
+    """
+
+    def __init__(self, defaults: RuleProviderPort, repository: RuleRepositoryPort):
+        self._defaults = defaults
+        self._repository = repository
+
+    def execute(self) -> int:
+        return self._repository.seed_missing(list(self._defaults.get_rules()))

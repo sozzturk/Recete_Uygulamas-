@@ -43,3 +43,38 @@ class AuditRepositoryPort(Protocol):
     def get_session(self, audit_id: str) -> AuditSessionDetail | None:
         """Return the session with its reports, or None if unknown."""
         ...
+
+
+class RuleRepositoryPort(Protocol):
+    """Stored local rules: a RuleProviderPort (``get_rules``) plus management operations.
+
+    Instances can be passed anywhere a ``RuleProviderPort`` is expected. Only local rules
+    (``source == "local"``) are stored; SUT service rules always come from the SUT service.
+    Failures raise RuleStorageError, invalid rules raise ValueError.
+    """
+
+    def get_rules(self) -> Sequence[RuleDefinition]:
+        """Enabled rules in evaluation order (the RuleProviderPort contract)."""
+        ...
+
+    def list_rules(self) -> Sequence[RuleDefinition]:
+        """All rules including disabled ones, in evaluation order."""
+        ...
+
+    def get_rule(self, rule_id: str) -> RuleDefinition | None: ...
+
+    def upsert_rule(self, rule: RuleDefinition) -> None:
+        """Insert a new rule (appended last) or update an existing one in place."""
+        ...
+
+    def set_enabled(self, rule_id: str, enabled: bool) -> bool:
+        """Enable/disable a rule; False if the rule does not exist."""
+        ...
+
+    def delete_rule(self, rule_id: str) -> bool:
+        """Remove a rule; False if it does not exist."""
+        ...
+
+    def seed_missing(self, rules: Sequence[RuleDefinition]) -> int:
+        """Insert rules whose rule_id is not stored yet; never overwrite. Returns inserted count."""
+        ...

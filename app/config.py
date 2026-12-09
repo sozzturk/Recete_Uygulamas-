@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_env: str = "development"
-    rule_provider: str = "json"
+    rule_provider: str = "db"  # "db" (stored rules, seeded from RULES_FILE), "json" or "mock"
     rules_file: str = "data/sample_rules.json"
     sut_service_enabled: bool = False
     sut_service_provider: str = "http"  # "http" or "mock" (development/test)

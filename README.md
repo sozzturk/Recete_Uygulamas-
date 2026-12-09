@@ -11,9 +11,9 @@ tanımlı arayüzleri (port) gerçekler; `core` dış katmanlara bağımlı değ
 
 | Katman | Konum | İçerik |
 |---|---|---|
-| core | `app/core` | `Prescription`, `PrescriptionItem`, `RuleDefinition`, `AuditFinding`, `AuditReport`, `RuleEngine`, `RuleProviderPort`, `SutRuleProviderPort`, `PrescriptionParserPort`, `AuditRepositoryPort`, `AuditSessionSummary/Detail`, `SutServiceError`, `AuditStorageError` |
-| application | `app/application` | `AuditPrescriptionUseCase`, `BatchAuditUseCase`, `UploadAuditUseCase`, `AuditHistoryUseCase`, `BatchAuditSummary` |
-| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `ExportPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider`, `SqlAlchemyAuditRepository` (SQLAlchemy) |
+| core | `app/core` | `Prescription`, `PrescriptionItem`, `RuleDefinition`, `AuditFinding`, `AuditReport`, `RuleEngine`, `RuleProviderPort`, `RuleRepositoryPort`, `SutRuleProviderPort`, `PrescriptionParserPort`, `AuditRepositoryPort`, `AuditSessionSummary/Detail`, `SutServiceError`, `AuditStorageError` |
+| application | `app/application` | `AuditPrescriptionUseCase`, `BatchAuditUseCase`, `UploadAuditUseCase`, `AuditHistoryUseCase`, `SeedDefaultRulesUseCase`, `BatchAuditSummary` |
+| infrastructure | `app/infrastructure` | `JsonPrescriptionReader`, `CsvPrescriptionReader`, `ExportPrescriptionReader`, `JsonFileRuleProvider`, `MockRuleProvider`, `HttpSutRuleProvider`, `MockSutRuleProvider`, `SqlAlchemyAuditRepository`, `SqlAlchemyRuleRepository` (SQLAlchemy) |
 | api | `app/api` | FastAPI router'ları, Pydantic şemaları, bağımlılık kablolaması |
 
 Adaptörler değiştirilebilirdir; ileride Medula/harici web servisi adaptörleri eklenebilir.
@@ -67,8 +67,8 @@ Bu kurallar testlerle korunur (`tests/test_ui.py`).
 |---|---|---|
 | `APP_ENV` | `development` | Ortam etiketi |
 | `DATABASE_URL` | `sqlite:///./data/audit.db` | Denetim geçmişi veritabanı (SQLAlchemy URL); boş değer geçmişi kapatır |
-| `RULE_PROVIDER` | `json` | `json` veya `mock` |
-| `RULES_FILE` | `data/sample_rules.json` | `json` sağlayıcısı için kural dosyası |
+| `RULE_PROVIDER` | `db` | `db` (veritabanındaki kurallar), `json` (dosyadan) veya `mock` |
+| `RULES_FILE` | `data/sample_rules.json` | Varsayılan kurallar: `db` için tohum kaynağı, `json` için canlı kaynak |
 | `SUT_SERVICE_ENABLED` | `false` | SUT servis kurallarını denetime dahil eder |
 | `SUT_SERVICE_PROVIDER` | `http` | `http` (gerçek servis) veya `mock` (geliştirme/test için örnek SUT kuralı) |
 | `SUT_SERVICE_URL` | _(boş)_ | `http` için zorunlu; http(s) adresi |
@@ -232,6 +232,35 @@ yeni bir veritabanı kullanın veya Alembic ekleyin.
 "total_prescriptions", "passed_prescriptions", "error_prescriptions", "warning_prescriptions"}], "limit", "offset"}`.
 `GET /v1/audits/{audit_id}` aynı alanlara ek olarak `prescriptions` (reçete + bulgular) döner; biçimi `/upload`
 yanıtıyla aynıdır.
+
+## Kural tanımları (veritabanı)
+
+Varsayılan olarak (`RULE_PROVIDER=db`) yerel kurallar `DATABASE_URL` veritabanındaki `rules` tablosundan
+okunur; denetim geçmişiyle aynı bağlantıyı kullanır. SUT servisi kuralları ise her zaman servisten gelir ve
+veritabanına yazılmaz (`source="sut_service"`; depo yalnızca `local` kural kabul eder).
+
+- **Tohumlama (seed):** uygulama açılırken (ve ilk istekte) `RULES_FILE` içindeki kurallar `SeedDefaultRulesUseCase`
+  ile veritabanına eklenir. Yalnızca **veritabanında olmayan** `rule_id`'ler eklenir; veritabanında düzenlenmiş
+  veya kapatılmış kurallar yeniden başlatmada ezilmez. Aynı veritabanına birden çok süreç aynı anda tohum
+  yazsa bile tekrar kayıt oluşmaz. Dosyaya sonradan eklenen yeni kurallar bir sonraki açılışta eklenir;
+  var olan bir kuralın dosyadaki değişikliği ise veritabanına yansımaz (veritabanı kazanır).
+- **Kural kapatma:** bir kuralı silmek yerine `enabled=false` yapın. Silinen bir varsayılan kural bir sonraki
+  açılışta yeniden tohumlanır. Kapalı kurallar denetimde çalıştırılmaz.
+- **Port:** `RuleRepositoryPort`, `RuleProviderPort` ile uyumludur (`get_rules()` = açık kurallar, değerlendirme
+  sırasıyla) ve yönetim işlemlerini ekler: `list_rules`, `get_rule`, `upsert_rule`, `set_enabled`, `delete_rule`,
+  `seed_missing`. Kurallar kaydedilirken doğrulanır (hedef, operatör, önem `error`/`warning`, parametreler).
+  Yönetim işlemleri için şimdilik HTTP uç noktası yoktur (kimlik doğrulama olmadan kural düzenletmemek için);
+  kurallar veritabanında veya depo sınıfı üzerinden değiştirilir:
+
+  ```python
+  repo.set_enabled("positive-quantity", False)
+  repo.upsert_rule(RuleDefinition(rule_id="max-item-quantity", ..., operator="lte", expected=5, ...))
+  ```
+- **Hata davranışı:** veritabanı yapılandırılmış ama erişilemiyorsa denetim uç noktaları **503** döner
+  (`Rule store is unavailable...`); kural kümesi olmadan denetimin "geçmiş" görünmesi bilerek engellenmiştir.
+  `DATABASE_URL` boşsa `db` sağlayıcısı doğrudan `RULES_FILE` dosyasını okur. `RULE_PROVIDER=json` her istekte
+  dosyayı okumaya devam eder.
+- **Gizlilik:** `rules` tablosu yalnızca kural tanımı içerir (hasta veya reçete verisi yok).
 
 ## Kurallar
 

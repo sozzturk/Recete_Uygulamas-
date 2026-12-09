@@ -54,6 +54,7 @@ class RuleDefinition:
     # Scope: item rules run only for these item codes; prescription rules run only when the
     # prescription contains at least one of them. None = applies to everything.
     item_codes: tuple[str, ...] | None = None
+    enabled: bool = True  # disabled rules are skipped (managed in the rule store)
 
     def __post_init__(self) -> None:
         if self.item_codes is not None:

@@ -1,13 +1,13 @@
-"""SQLAlchemy engine factory and table definitions for the audit history.
+"""SQLAlchemy engine factory and table definitions (audit history and rule definitions).
 
-Privacy: the schema stores audit *results* only. There are intentionally no columns for patient
+Privacy: the schema stores audit *results* and rule definitions only. There are intentionally no columns for patient
 identity (national ID, name, phone, patient id), item names or uploaded file names.
 """
 
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -76,6 +76,25 @@ class FindingRow(Base):
     item_code: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     prescription_result: Mapped[PrescriptionResultRow] = relationship(back_populates="findings")
+
+
+class RuleRow(Base):
+    """A local rule definition. Only local rules are stored (source is implicitly "local")."""
+
+    __tablename__ = "rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    rule_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    position: Mapped[int] = mapped_column(Integer, index=True)  # evaluation order
+    description: Mapped[str] = mapped_column(Text)
+    target: Mapped[str] = mapped_column(String(16))
+    field: Mapped[str] = mapped_column(String(128))
+    operator: Mapped[str] = mapped_column(String(32))
+    expected = mapped_column(JSON)  # any JSON value (number, bool, string, list, null)
+    severity: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(Text)
+    item_codes = mapped_column(JSON, nullable=True)  # list of item codes the rule is scoped to
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 def create_db_engine(url: str) -> Engine:

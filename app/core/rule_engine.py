@@ -16,6 +16,7 @@ NOT_IN_FUTURE = "not_in_future"
 MAX_AGE_DAYS = "max_age_days"
 ANY_PREFIX_IN = "any_prefix_in"
 _CONTEXT_OPERATORS = (UNIQUE_BY, NOT_IN_FUTURE, MAX_AGE_DAYS)
+SEVERITIES = ("error", "warning")
 
 
 def _has_value(actual: Any) -> bool:
@@ -81,6 +82,8 @@ class RuleEngine:
         """Raise ValueError if the engine cannot execute ``rule`` (useful for untrusted rules)."""
         if rule.target not in cls._TARGETS:
             raise ValueError(f"Unsupported rule target: {rule.target}")
+        if rule.severity not in SEVERITIES:
+            raise ValueError(f"Unsupported rule severity: {rule.severity}")
         if rule.operator not in (*cls._OPERATORS, *_CONTEXT_OPERATORS):
             raise ValueError(f"Unsupported rule operator: {rule.operator}")
         if rule.operator == MAX_AGE_DAYS and (
@@ -106,6 +109,8 @@ class RuleEngine:
     ) -> AuditReport:
         findings: list[AuditFinding] = []
         for rule in rules:
+            if not rule.enabled:
+                continue
             if rule.target == "prescription":
                 findings.extend(self._evaluate_prescription_rule(prescription, rule))
             elif rule.target == "item":

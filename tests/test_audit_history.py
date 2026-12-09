@@ -169,6 +169,9 @@ ALLOWED_COLUMNS = {
     "audit_prescription_results": {"id", "audit_session_id", "position", "prescription_id", "passed"},
     "audit_findings": {"id", "prescription_result_id", "position", "rule_id", "severity", "source",
                        "message", "field", "item_code"},
+    # rule definitions: no per-patient or per-prescription data at all
+    "rules": {"id", "rule_id", "position", "description", "target", "field", "operator", "expected",
+              "severity", "message", "item_codes", "enabled"},
 }
 
 
